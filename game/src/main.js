@@ -28,6 +28,9 @@ const G = {
   paused: false,
   aiTimer: 0,
   stats: { takeouts: 0, inHouse: 0, bestEnd: 0 },
+  difficulty: 'pro', // club | pro | olympic — keys 5/6/7 on the start screen
+  card: [], // per-end points [{you, aurora}] for the broadcast scorecard
+  confetti: [],
   mouse: { x: BUTTON.x, y: BUTTON.y, down: false, lastX: 0, lastY: 0, scrub: 0 },
 };
 
@@ -59,12 +62,27 @@ function beginEnd() {
   refreshCounting();
 }
 
+const DIFFICULTY = { club: 1.45, pro: 0.9, olympic: 0.5 };
+
 function newMatch() {
   G.end = 1;
   G.score = { you: 0, aurora: 0 };
   G.hammer = 'you';
   G.stats = { takeouts: 0, inHouse: 0, bestEnd: 0 };
+  G.card = [];
+  G.confetti = [];
   beginEnd();
+}
+
+function burstConfetti() {
+  for (let i = 0; i < 180; i++) {
+    G.confetti.push({
+      x: 200 + Math.random() * 880, y: -20 - Math.random() * 220,
+      vx: (Math.random() - 0.5) * 60, vy: 90 + Math.random() * 130,
+      r: 3 + Math.random() * 5, rot: Math.random() * 6.3,
+      col: ['#e0344a', '#14b8a6', '#f2c14e', '#f8fafc', '#7fe8da'][i % 5],
+    });
+  }
 }
 
 function deliver(team, angle, power, spin, call) {
@@ -95,18 +113,21 @@ function finishStone() {
   refreshCounting();
   if (G.left.you === 0 && G.left.aurora === 0) { finishEnd(); return; }
   G.turn = other(G.turn);
+  if (G.left[G.turn] === 1 && G.end === G.ends) G.banner = 'LAST STONE OF THE MATCH — everything on this throw!';
   G.mode = 'aim';
+  const lastStone = G.left[G.turn] === 1 && G.end === G.ends;
   if (G.turn === 'you') {
     setCall(suggestedCall(G.stones, 'you', G.left.you));
-    G.banner = `Your stone — ${G.left.you} left this end`;
+    if (!lastStone) G.banner = `Your stone — ${G.left.you} left this end`;
   } else {
     G.aiTimer = 1.0;
-    G.banner = 'Aurora skip is reading the house…';
+    if (!lastStone) G.banner = 'Aurora skip is reading the house…';
   }
 }
 
 function finishEnd() {
   const sc = scoreEnd(G.stones);
+  G.card.push({ you: sc.team === 'you' ? sc.points : 0, aurora: sc.team === 'aurora' ? sc.points : 0 });
   if (sc.team) {
     G.score[sc.team] += sc.points;
     if (sc.team === 'you') G.stats.bestEnd = Math.max(G.stats.bestEnd, sc.points);
@@ -121,7 +142,10 @@ function finishEnd() {
   }
   refreshCounting();
   G.mode = G.end >= G.ends ? 'matchEnd' : 'endPanel';
-  if (G.mode === 'matchEnd') cheer(G.score.you > G.score.aurora);
+  if (G.mode === 'matchEnd') {
+    cheer(G.score.you > G.score.aurora);
+    if (G.score.you > G.score.aurora) burstConfetti();
+  }
 }
 
 function update(dt, t) {
@@ -129,12 +153,15 @@ function update(dt, t) {
   // Spray particles fade regardless of mode.
   for (const p of G.spray) { p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt * 1.6; }
   G.spray = G.spray.filter(p => p.life > 0);
+  for (const c of G.confetti) { c.x += c.vx * dt + Math.sin(c.rot) * 30 * dt; c.y += c.vy * dt; c.rot += dt * 5; }
+  G.confetti = G.confetti.filter(c => c.y < 740);
 
   if (G.mode === 'aim' && G.turn === 'aurora') {
     G.aiTimer -= dt;
     if (G.aiTimer <= 0) {
       const close = Math.abs(G.score.you - G.score.aurora) <= 2;
-      const error = G.end >= 3 && close ? 0.55 : 0.9;
+      const base = DIFFICULTY[G.difficulty] || 0.9;
+      const error = G.end >= 3 && close ? base * 0.62 : base;
       const d = aiDelivery(G.stones, 'aurora', G.left.aurora, error);
       deliver('aurora', d.angle, d.power, d.spin, d.call);
     }
@@ -224,6 +251,11 @@ window.addEventListener('keydown', (e) => {
   if (k === 'm') { toggleMute(); return; }
   if (k === 'p') { G.paused = !G.paused; return; }
   if (k === 'r') { newMatch(); return; }
+  if (G.mode === 'start' && (k === '5' || k === '6' || k === '7')) {
+    G.difficulty = k === '5' ? 'club' : k === '6' ? 'pro' : 'olympic';
+    uiClick();
+    return;
+  }
   if (G.mode === 'start' && k === 'enter') { newMatch(); return; }
   if (G.mode === 'endPanel' && k === 'enter') { G.end++; beginEnd(); return; }
   if (G.mode === 'matchEnd' && k === 'enter') { newMatch(); return; }
@@ -253,6 +285,8 @@ function shotState(name) {
   G.end = 3; G.hammer = 'you';
   G.left = { you: 3, aurora: 3 };
   G.stats = { takeouts: 4, inHouse: 9, bestEnd: 3 };
+  G.card = [{ you: 2, aurora: 0 }, { you: 0, aurora: 2 }];
+  G.difficulty = 'olympic';
   if (name === 'cover' || name === 'start') {
     place('you', BUTTON.x - 24, BUTTON.y - 30, 0.4);
     place('aurora', BUTTON.x + 44, BUTTON.y + 36, 2.1);
@@ -288,6 +322,15 @@ function shotState(name) {
     place('you', BUTTON.x - 230, BUTTON.y - 24, 0.8);
     G.mode = 'matchEnd';
     G.banner = 'You score 2!';
+    G.card = [{ you: 2, aurora: 0 }, { you: 0, aurora: 2 }, { you: 2, aurora: 0 }, { you: 2, aurora: 0 }];
+    G.confetti = [];
+    for (let i = 0; i < 150; i++) {
+      G.confetti.push({
+        x: 120 + (i * 83) % 1040, y: (i * 47) % 640,
+        vx: 0, vy: 0, r: 3 + (i % 4), rot: i * 0.7,
+        col: ['#e0344a', '#14b8a6', '#f2c14e', '#f8fafc', '#7fe8da'][i % 5],
+      });
+    }
   }
   refreshCounting();
 }
