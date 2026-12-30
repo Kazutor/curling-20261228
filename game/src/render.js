@@ -276,7 +276,9 @@ export function drawHouseZoom(ctx, G) {
     ctx.strokeStyle = '#22384e'; ctx.lineWidth = 1.4; ctx.stroke();
   }
   const sc = scoreEnd(G.stones);
-  text(ctx, sc.team ? `${TEAM[sc.team].short} counting ${sc.points}` : 'house empty', x, y + r + 8, 13, '#dbeafe', 'center', 800);
+  const shotStone = G.stones.filter(s => !s.out && inHouse(s)).sort((a, b) => distToButton(a) - distToButton(b))[0];
+  const measure = shotStone ? ` · shot ${Math.round(distToButton(shotStone))}px` : '';
+  text(ctx, sc.team ? `${TEAM[sc.team].short} counting ${sc.points}${measure}` : 'house empty', x, y + r + 8, 12, '#dbeafe', 'center', 800);
 }
 
 export function drawStart(ctx, G, t) {
@@ -296,12 +298,20 @@ export function drawStart(ctx, G, t) {
     ['SCORE', 'closest stone counts; only one team scores per end'],
   ];
   rows.forEach(([a, b], i) => {
-    text(ctx, a, 92, 348 + i * 40, 16, '#f2c14e', 'left', 900);
-    text(ctx, b, 238, 348 + i * 40, 16, '#ffffff', 'left', 600);
+    text(ctx, a, 92, 340 + i * 32, 16, '#f2c14e', 'left', 900);
+    text(ctx, b, 238, 340 + i * 32, 16, '#ffffff', 'left', 600);
   });
+  const diffs = [['5 CLUB', 'club'], ['6 PRO', 'pro'], ['7 OLYMPIC', 'olympic']];
+  diffs.forEach(([label, key], i) => {
+    const bx = 128 + i * 148, active = G.difficulty === key;
+    ctx.fillStyle = active ? '#f2c14e' : 'rgba(255,255,255,0.12)';
+    rr(ctx, bx, 512, 132, 30, 15); ctx.fill();
+    text(ctx, label, bx + 66, 528, 15, active ? '#123a5c' : '#dbeafe', 'center', 900);
+  });
+  text(ctx, 'skip difficulty — press 5 / 6 / 7', 338, 500, 13, '#9fd8ef', 'center', 700);
   const pulse = 0.75 + Math.sin(t / 260) * 0.25;
   ctx.globalAlpha = pulse;
-  text(ctx, 'CLICK OR PRESS ENTER — FIRST END', 338, 562, 21, '#ffffff', 'center', 900);
+  text(ctx, 'CLICK OR PRESS ENTER — FIRST END', 338, 574, 20, '#ffffff', 'center', 900);
   ctx.globalAlpha = 1;
 }
 
@@ -322,6 +332,33 @@ export function drawEndPanel(ctx, G, t) {
   }
 }
 
+export function drawScorecard(ctx, G) {
+  // End-by-end broadcast scorecard, top-left under the crowd.
+  if (!G.card || G.card.length === 0) return;
+  const x = 48, y = 158, w = 252, rowH = 24;
+  ctx.fillStyle = 'rgba(6,24,40,0.92)'; rr(ctx, x, y, w, rowH * 3 + 14, 10); ctx.fill();
+  ctx.strokeStyle = '#2e6fb7'; ctx.lineWidth = 2; rr(ctx, x, y, w, rowH * 3 + 14, 10); ctx.stroke();
+  text(ctx, 'END', x + 12, y + 19, 13, '#9fd8ef', 'left', 900);
+  for (let e = 0; e < G.ends; e++) {
+    text(ctx, String(e + 1), x + 92 + e * 40, y + 19, 13, e + 1 === G.end ? '#f2c14e' : '#9fd8ef', 'center', 900);
+  }
+  for (const [team, ry] of [['you', y + 19 + rowH], ['aurora', y + 19 + rowH * 2]]) {
+    text(ctx, TEAM[team].short, x + 12, ry, 13, TEAM[team].light, 'left', 900);
+    for (let e = 0; e < G.ends; e++) {
+      const v = G.card[e] ? G.card[e][team] : null;
+      text(ctx, v === null ? '·' : String(v), x + 92 + e * 40, ry, 15, v > 0 ? '#ffffff' : '#7d99b5', 'center', 800);
+    }
+  }
+}
+
+export function drawConfetti(ctx, G) {
+  for (const c of G.confetti || []) {
+    ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.rot);
+    ctx.fillStyle = c.col; ctx.fillRect(-c.r, -c.r * 0.55, c.r * 2, c.r * 1.1);
+    ctx.restore();
+  }
+}
+
 export function drawGame(ctx, G, t) {
   if (G.mode === 'start') { drawStart(ctx, G, t); return; }
   drawArena(ctx, G, t);
@@ -331,6 +368,8 @@ export function drawGame(ctx, G, t) {
   for (const s of G.stones) drawStone(ctx, s, G, t);
   drawSweepers(ctx, G, t);
   drawHouseZoom(ctx, G);
+  drawScorecard(ctx, G);
   drawHud(ctx, G, t);
   if (G.mode === 'endPanel' || G.mode === 'matchEnd') drawEndPanel(ctx, G, t);
+  drawConfetti(ctx, G);
 }
